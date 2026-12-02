@@ -161,7 +161,7 @@ jobs:
             v4_1.txt
 
           download_required \
-            "https://raw.githubusercontent.com/ipverse/rir-ip/master/country/cn/ipv4-aggregated.txt" \
+            "https://gaoyifan.github.io/china-operator-ip/china-rir.txt" \
             v4_2.txt
 
           # IPv6 必需源
@@ -170,16 +170,16 @@ jobs:
             v6_1.txt
 
           download_required \
-            "https://raw.githubusercontent.com/ipverse/rir-ip/master/country/cn/ipv6-aggregated.txt" \
+            "https://gaoyifan.github.io/china-operator-ip/china-rir6.txt" \
             v6_2.txt
 
           # 额外源：可选
           download_optional \
-            "https://gaoyifan.github.io/china-operator-ip/china-rir.txt" \
+            "https://raw.githubusercontent.com/ipverse/rir-ip/master/country/cn/ipv4-aggregated.txt \
             v4_extra.txt
 
           download_optional \
-            "https://gaoyifan.github.io/china-operator-ip/china-rir6.txt" \
+            "https://raw.githubusercontent.com/ipverse/rir-ip/master/country/cn/ipv6-aggregated.txt" \
             v6_extra.txt
 
       # ============================================================
@@ -332,7 +332,17 @@ jobs:
               write_yaml(networks, yaml_path)
               write_singbox_json(networks, json_path)
 
-          print("✅ IPv4 / IPv6 数据处理及六种源文件生成完成")
+          # IPv4 + IPv6 合并规则：只生成 YAML / JSON，不生成 TXT。
+          # 两种地址族分别已经完成去重和 CIDR 聚合，这里只合并并统一排序，
+          # 不跨地址族进行聚合。
+          v4v6 = sorted(
+              v4 + v6,
+              key=lambda n: (n.version, int(n.network_address), n.prefixlen)
+          )
+          write_yaml(v4v6, "surfing/china_ip_v4v6.yaml")
+          write_singbox_json(v4v6, "sing-box/china_ip_v4v6.json")
+
+          print("✅ IPv4 / IPv6 独立规则及合并规则源文件生成完成")
           PY
 
       # ============================================================
@@ -361,6 +371,15 @@ jobs:
           echo "IPv6 MRS: $(du -h surfing/china_ip_v6.mrs | cut -f1)"
           echo "::endgroup::"
 
+          echo "::group::编译 Mihomo IPv4 + IPv6 合并 MRS"
+          rm -f surfing/china_ip_v4v6.mrs
+          ./mihomo convert-ruleset ipcidr yaml \
+            surfing/china_ip_v4v6.yaml \
+            surfing/china_ip_v4v6.mrs
+          test -s surfing/china_ip_v4v6.mrs
+          echo "IPv4 + IPv6 MRS: $(du -h surfing/china_ip_v4v6.mrs | cut -f1)"
+          echo "::endgroup::"
+
       - name: Compile sing-box SRS
         shell: bash
         run: |
@@ -384,6 +403,15 @@ jobs:
             -o sing-box/china_ip_v6.srs
           test -s sing-box/china_ip_v6.srs
           echo "IPv6 SRS: $(du -h sing-box/china_ip_v6.srs | cut -f1)"
+          echo "::endgroup::"
+
+          echo "::group::编译 sing-box IPv4 + IPv6 合并 SRS"
+          rm -f sing-box/china_ip_v4v6.srs
+          "$SB_BIN" rule-set compile \
+            sing-box/china_ip_v4v6.json \
+            -o sing-box/china_ip_v4v6.srs
+          test -s sing-box/china_ip_v4v6.srs
+          echo "IPv4 + IPv6 SRS: $(du -h sing-box/china_ip_v4v6.srs | cut -f1)"
           echo "::endgroup::"
 
       # ============================================================
@@ -453,11 +481,66 @@ jobs:
 
               print(f"✅ IPv{version}: {len(networks)} 条 CIDR，TXT/YAML/JSON 一致")
 
+          # 校验 IPv4 + IPv6 合并 YAML / JSON：必须同时包含两种地址族，
+          # 且 CIDR 集合必须与两个独立 TXT 的并集完全一致。
+          v4_networks = {
+              ipaddress.ip_network(line.strip(), strict=True)
+              for line in Path("surfing/china_ip_v4.txt").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          }
+          v6_networks = {
+              ipaddress.ip_network(line.strip(), strict=True)
+              for line in Path("surfing/china_ip_v6.txt").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          }
+          expected_combined = v4_networks | v6_networks
+
+          combined_yaml = Path("surfing/china_ip_v4v6.yaml")
+          combined_json = Path("sing-box/china_ip_v4v6.json")
+          for file in (combined_yaml, combined_json):
+              if not file.is_file() or file.stat().st_size == 0:
+                  raise SystemExit(f"❌ 合并规则文件缺失或为空: {file}")
+
+          combined_data = json.loads(combined_json.read_text(encoding="utf-8"))
+          if combined_data.get("version") != 3 or not isinstance(combined_data.get("rules"), list):
+              raise SystemExit("❌ 合并 sing-box JSON 结构错误")
+          if len(combined_data["rules"]) != 1 or not isinstance(combined_data["rules"][0].get("ip_cidr"), list):
+              raise SystemExit("❌ 合并 sing-box JSON ip_cidr 结构错误")
+
+          combined_json_networks = {
+              ipaddress.ip_network(item, strict=True)
+              for item in combined_data["rules"][0]["ip_cidr"]
+          }
+          if combined_json_networks != expected_combined:
+              raise SystemExit("❌ 合并 JSON CIDR 与 IPv4 + IPv6 原始规则并集不一致")
+
+          combined_yaml_networks = set()
+          for line in combined_yaml.read_text(encoding="utf-8").splitlines():
+              value = line.strip()
+              if value.startswith("- "):
+                  combined_yaml_networks.add(
+                      ipaddress.ip_network(value[2:].strip().strip("'\""), strict=True)
+                  )
+          if combined_yaml_networks != expected_combined:
+              raise SystemExit("❌ 合并 YAML CIDR 与 IPv4 + IPv6 原始规则并集不一致")
+
+          if not any(n.version == 4 for n in combined_json_networks):
+              raise SystemExit("❌ 合并规则缺少 IPv4 CIDR")
+          if not any(n.version == 6 for n in combined_json_networks):
+              raise SystemExit("❌ 合并规则缺少 IPv6 CIDR")
+
+          print(
+              f"✅ IPv4 + IPv6 合并规则：IPv4 {len(v4_networks)} 条，"
+              f"IPv6 {len(v6_networks)} 条，总计 {len(expected_combined)} 条；YAML/JSON 一致"
+          )
+
           binaries = [
               "surfing/china_ip_v4.mrs",
               "surfing/china_ip_v6.mrs",
+              "surfing/china_ip_v4v6.mrs",
               "sing-box/china_ip_v4.srs",
               "sing-box/china_ip_v6.srs",
+              "sing-box/china_ip_v4v6.srs",
           ]
 
           for name in binaries:
@@ -473,8 +556,10 @@ jobs:
           ls -lh \
             surfing/china_ip_v4.txt surfing/china_ip_v4.yaml surfing/china_ip_v4.mrs \
             surfing/china_ip_v6.txt surfing/china_ip_v6.yaml surfing/china_ip_v6.mrs \
+            surfing/china_ip_v4v6.yaml surfing/china_ip_v4v6.mrs \
             sing-box/china_ip_v4.json sing-box/china_ip_v4.srs \
-            sing-box/china_ip_v6.json sing-box/china_ip_v6.srs
+            sing-box/china_ip_v6.json sing-box/china_ip_v6.srs \
+            sing-box/china_ip_v4v6.json sing-box/china_ip_v4v6.srs
           echo "::endgroup::"
 
       # ============================================================
@@ -500,7 +585,11 @@ jobs:
             sing-box/china_ip_v4.json \
             sing-box/china_ip_v4.srs \
             sing-box/china_ip_v6.json \
-            sing-box/china_ip_v6.srs
+            sing-box/china_ip_v6.srs \
+            surfing/china_ip_v4v6.yaml \
+            surfing/china_ip_v4v6.mrs \
+            sing-box/china_ip_v4v6.json \
+            sing-box/china_ip_v4v6.srs
 
           if git diff --cached --quiet; then
             echo "💤 生成结果没有变化，跳过提交"
