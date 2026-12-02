@@ -175,7 +175,7 @@ jobs:
 
           # 额外源：可选
           download_optional \
-            "https://raw.githubusercontent.com/ipverse/rir-ip/master/country/cn/ipv4-aggregated.txt \
+            "https://raw.githubusercontent.com/ipverse/rir-ip/master/country/cn/ipv4-aggregated.txt" \
             v4_extra.txt
 
           download_optional \
