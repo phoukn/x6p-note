@@ -49,10 +49,10 @@ jobs:
 
           HEADERS = {'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) RuleBuilder/2.1'}
 
-          # 1. 纯域名列表源（HaGeZi wildcard/*-onlydomains.txt + Sentinel Blocklists）
+          # 1. 纯域名列表源（HaGeZi wildcard/*-onlydomains.txt）
           PLAIN_DOMAIN_URLS = [
               # HaGeZi Threat Intelligence Feeds & Native Trackers
-              "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/tif.medium-onlydomains.txt",
+              "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/tif.mini-onlydomains.txt",
               "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.amazon-onlydomains.txt",
               "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.xiaomi-onlydomains.txt",
               "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.oppo-realme-onlydomains.txt",
@@ -63,10 +63,7 @@ jobs:
               "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.winoffice-onlydomains.txt",
               "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.lgwebos-onlydomains.txt",
               "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.roku-onlydomains.txt",
-              "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.tiktok-onlydomains.txt",
-              # Sentinel Blocklists - Tracking & Telemetry
-              "https://raw.githubusercontent.com/lukaszFD/sentinel-blocklists/main/lists/tracking.txt",
-              "https://raw.githubusercontent.com/lukaszFD/sentinel-blocklists/main/lists/telemetry.txt",
+              "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.tiktok-onlydomains.txt"
           ]
 
           # 2. Exodus Privacy 官方开放 JSON API
